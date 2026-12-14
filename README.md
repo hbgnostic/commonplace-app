@@ -1,35 +1,16 @@
 # Commonplace
 
 A private canvas for what you're learning. Pull in links, screenshots and notes about a topic,
-arrange them on movable, resizable cards, and keep a board per subject: a commonplace book for the
-web. It works with any BRC-100 wallet, and the server never sees what you collect.
+arrange them on cards, and keep a board per subject: a commonplace book for the web. It works
+with any BRC-100 wallet, and the server never sees what you collect.
 
-## Using it
+- The app: https://commonplace.utxoengineer.com
+- What it is, and its limits: https://utxoengineer.com/commonplace/
 
-- **Notes:** double-click anywhere, or **+ Note**. While writing, a toolbar does bold, italic,
-  headings, bulleted, numbered and check lists, and links (⌘B, ⌘I, ⌘K too); lists carry on when you
-  press Enter. Notes are stored as Markdown, so typing it works as well, but nobody has to. Notes
-  show formatted until you click to edit; tick checklist items in place.
-- **Sections:** **+ Frame** makes a labelled, coloured area. Drag cards into it. Drag the frame by its
-  name or any empty part of it, and the cards inside come along. Double-click the label to rename it; the dot changes its colour. **Sections**
-  (bottom left) lists a board's frames and glides to the one you pick.
-- **Links and videos:** paste a link onto the canvas, drag one in from another tab, or use the
-  box at the top, which says what it will make and has an **Add** button. YouTube and Vimeo links
-  become video cards that play in place. Nothing is loaded from the video site until you press play
-  (no thumbnails), and then it gets only this site's address as the referrer, not the page.
-- **Images:** paste, drop, or **+ Image**. They're made smaller before they're encrypted (at most
-  2000 px on the long side, saved as WebP, or JPEG where the browser can't write WebP), so a
-  Retina screenshot takes a few hundred KB, not a few MB. GIFs and SVGs are kept as they are.
-- **Storage:** the **Storage** button shows what you've used. Everyone gets 10 MB free. If you
-  fill it, you can add more from the same panel, paid in sats from your wallet (depending on its
-  settings it may ask first or pay automatically, and some wallets add their own fee).
-  What you buy is yours to keep: nothing renews. When you're full, everything already stored stays
-  readable; only new saves wait.
-- **Light or dark:** the moon/sun button at the top right. It follows your system until you pick.
-- **Move around:** drag the background outside any frame, or scroll with two fingers, to pan; pinch, or ⌘/Ctrl-scroll, to zoom. **Fit** shows
-  everything; the map in the corner shows where you are (click it to jump).
-- **?** at the top right lists all of this; it opens by itself on a first visit.
-- **Bugs:** email hello@utxoengineer.com. Error messages have a **Report** button that opens an email with the error, wallet type and browser filled in (no identity key).
+There's no account. Your wallet's identity key is your login, and the key that encrypts your
+boards comes from your wallet too, so the same boards open on any device with the same wallet.
+Everything is encrypted in the browser before it's uploaded. Using it puts nothing on-chain;
+the only payment is if you choose to buy more storage (10 MB is free).
 
 ## Run it
 
@@ -42,13 +23,14 @@ bun run test:ui        # the UI in headless Chrome, with a throwaway in-page wal
 
 Open `http://localhost:8090` and choose a wallet:
 
-- **Desktop wallet** (Vela, MetaNet Desktop): the wallet on `localhost:3321`. In Vela, add
-  `http://localhost:8090` under App Access first.
-- **This browser's wallet**: a wallet extension or a wallet browser that provides `window.CWI`.
+- **Desktop wallet**, such as MetaNet Desktop: the wallet listening on `localhost:3321`. If your
+  wallet asks which sites may connect, allow `http://localhost:8090`.
+- **This browser's wallet**: a wallet extension, or a wallet browser such as Hodos or BSV Browser,
+  that provides `window.CWI`.
 
 The choice is remembered in this browser; click the identity key in the top bar to switch.
 
-Settings:
+Settings, all from the environment:
 
 | Variable | Default | |
 | --- | --- | --- |
@@ -63,22 +45,35 @@ Settings:
 | `COMMONPLACE_SERVER_KEY` | | the server key as hex (on Cloud Run, from Secret Manager) |
 | `MYSQL_USER` and friends | | use MySQL instead of SQLite: `MYSQL_PASSWORD`, `MYSQL_DATABASE` (`commonplace`), and `CLOUD_SQL_CONNECTION_NAME` or `MYSQL_HOST`/`MYSQL_PORT` |
 
+Buying storage is off unless `COMMONPLACE_PAYMENTS_STORAGE_URL` is set, and then
+`BLOCK_HEADERS_URL` is required; the server won't start without it.
+
 `bun run test` uses SQLite; with `MYSQL_USER` set it runs against MySQL instead, and drops and
 recreates the tables, so point it at a scratch database.
 
+## Deploy
+
+`scripts/deploy.sh` builds the image and deploys it to Google Cloud Run with MySQL on Cloud SQL.
+It reads `GCP_PROJECT` and `CLOUD_SQL_INSTANCE` (required), `REGION`, `SERVICE`, and, to turn
+buying on, `PAYMENTS_STORAGE_URL` and `BLOCK_HEADERS_URL`. The one-time setup it expects (database
+user, two secrets, a service account) is listed at the top of the script. It also stops Cloud Run
+keeping request logs for the service, since those include visitors' IP addresses.
+
 ## How it uses the wallet
 
-Two calls per session, through the ordinary BRC-100 interface, so they go through the wallet's own
-permission rules and show up in its activity log:
+The app asks the wallet for two things, once per session, through the ordinary BRC-100
+interface, so they go through the wallet's own permission rules:
 
 1. `getPublicKey({ identityKey: true })`: who you are. Your boards are stored under this key.
 2. `createHmac` under protocol `[2, "commonplace"]`, keyID `v1`, counterparty `self`: the root
    secret for encryption. It derives from your wallet's keys, so it's the same in every session and
    on every device using that wallet, and it never leaves the browser.
 
-Every request to the server is signed with your identity key through BRC-103/104 mutual
-authentication (`AuthFetch` in the browser, `@bsv/auth-express-middleware` on the server). Using
-Commonplace pays nothing and puts nothing on-chain.
+Every request to the server is also signed with your identity key through BRC-103/104 mutual
+authentication (`AuthFetch` in the browser, `@bsv/auth-express-middleware` on the server). That
+costs a few more wallet calls per request (signing, plus checking the server's signature and
+HMAC), so expect a busy activity log in wallets that show one. None of it pays anything or puts
+anything on-chain.
 
 The one exception is buying storage, which is a BRC-105 payment: `POST /api/storage/buy` answers 402
 with the price, `AuthFetch` asks your wallet to pay it (`createAction`, so your wallet's own spending
@@ -102,7 +97,7 @@ set of sizes (4 KB, 16 KB, 64 KB, 256 KB, 512 KB, 1 MB, then doubling to 16 MB).
 | When you save, and the IP each request comes from, while handling it | Image contents or file types |
 | Whether you bought storage, and how much (under the same hashed identity) | Which payment on the chain was yours (payments go to keys derived per payment, BRC-29) |
 
-Choices behind that:
+How the server is kept from learning more:
 
 - One blob endpoint for everything, always `application/octet-stream`, no file names.
 - Blob ids are random, or a keyed hash only your wallet can compute (the board list, deduplicated
@@ -111,7 +106,7 @@ Choices behind that:
 - No request logging, no IP addresses stored, no timestamps stored with blobs.
 - Link cards never fetch the page they point to, so no server learns your URLs.
 
-The limit of all this: the server also serves the page's JavaScript. A malicious or compromised
+One limit remains: the server also serves the page's JavaScript. A malicious or compromised
 server could serve code that reads notes before they're encrypted. That's true of every end-to-end
 encrypted web app; running the server yourself, or serving a pinned build, is the answer.
 
@@ -139,3 +134,11 @@ tab offers to reload, instead of overwriting.
 - Saving happens half a second after each change; closing the tab within that half second can lose
   the last edit.
 - No search yet.
+
+## Bugs and license
+
+Open an issue here, or email hello@utxoengineer.com with what you did, what happened, and which
+wallet, browser and device you use. Error messages in the app have a **Report** button that fills
+most of that in (no identity key).
+
+MIT. See `LICENSE`.
