@@ -185,6 +185,25 @@ app.use((_req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   next();
 });
+// Grouped permissions (BRC-73): the wallet reads this and asks once for everything the app needs,
+// instead of one prompt per protocol. Level-2 entries must name their counterparty, and the
+// handshake and payment keys are with this server, so the file is built from its identity key.
+const SERVER_IDENTITY = key.toPublicKey().toString();
+const groupPermissions = {
+  description: "Commonplace keeps your notes encrypted with a key from your wallet, and signs in to its server with your identity.",
+  protocolPermissions: [
+    { protocolID: [2, "commonplace"], counterparty: "self", description: "Make the key that encrypts your notes" },
+    { protocolID: [2, "server hmac"], counterparty: "self", description: "Sign in to the Commonplace server" },
+    { protocolID: [2, "auth message signature"], counterparty: SERVER_IDENTITY, description: "Sign requests to the Commonplace server" },
+    { protocolID: [2, "3241645161d8"], counterparty: SERVER_IDENTITY, description: "Make payment keys if you buy storage (each payment still asks you)" },
+  ],
+};
+const appManifest = JSON.stringify({ name: "Commonplace", short_name: "Commonplace", metanet: { groupPermissions }, babbage: { groupPermissions } });
+app.get("/manifest.json", (_req, res) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.type("application/json").send(appManifest);
+});
+
 // The page and its script are public; they hold no data.
 app.use(express.static(path.join(import.meta.dir, "public"), { index: "index.html" }));
 
