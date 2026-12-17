@@ -956,13 +956,13 @@ canvas.addEventListener("drop", (e) => {
 });
 
 // ---- connecting ----
-// "auto" tries a browser-injected wallet (window.CWI) before a desktop wallet on localhost:3321, so
+// "auto" tries a browser-injected wallet (window.CWI) before a desktop wallet on localhost, so
 // with a wallet extension installed it never reaches the desktop wallet. The user picks instead,
 // and the choice is remembered on this browser.
 type WalletChoice = "json-api" | "window.CWI";
 const CHOICE_KEY = "commonplace:wallet";
 const choiceLabel: Record<WalletChoice, string> = {
-  "json-api": "desktop wallet on localhost:3321",
+  "json-api": "desktop wallet",
   "window.CWI": "browser or extension wallet",
 };
 
@@ -984,6 +984,26 @@ function browserWallet(): WalletInterface {
   });
 }
 
+/**
+ * The desktop wallet. Safari refuses calls from an https page to plain-http localhost, so the
+ * wallet's https port (localhost:2121, which BSV Desktop and MetaNet Desktop serve with a
+ * certificate they install) is tried first, then plain http on localhost:3321 (Vela and others).
+ * The SDK's own "auto" goes in the same order. Each try is short: a port nothing listens on
+ * fails at once, and an answer means the wallet is there.
+ */
+async function desktopWallet(): Promise<WalletInterface> {
+  const secure = new WalletClient("secure-json-api");
+  try {
+    await Promise.race([
+      secure.getVersion({}),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 2000)),
+    ]);
+    return secure;
+  } catch {
+    return new WalletClient("json-api");
+  }
+}
+
 async function start(choice: WalletChoice | null) {
   const gate = $("gate"), msg = $("gateMsg"), errBox = $("gateErr"), picker = $("picker");
   errBox.classList.remove("on");
@@ -996,7 +1016,7 @@ async function start(choice: WalletChoice | null) {
   picker.style.display = "none";
   msg.textContent = "Connecting to your " + choiceLabel[choice] + "… (approve the request in your wallet if it asks)";
   try {
-    store = new NotesStore(choice === "window.CWI" ? browserWallet() : new WalletClient(choice), location.origin);
+    store = new NotesStore(choice === "window.CWI" ? browserWallet() : await desktopWallet(), location.origin);
     await store.connect();
     remember(CHOICE_KEY, choice);
     const k = store.identityKey;
