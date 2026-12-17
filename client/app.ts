@@ -803,6 +803,47 @@ function storageFull(e: QuotaError, retry: () => void) {
 
 $("storageBtn").onclick = (e) => { e.stopPropagation(); if (storagePanel.classList.contains("on")) closePanels(); else showStorage(); };
 $("storageClose").onclick = closePanels;
+
+// Delete all my data: click once to arm, again within 6 seconds to delete.
+let wipeArmed: ReturnType<typeof setTimeout> | null = null;
+function resetWipe() {
+  if (wipeArmed) clearTimeout(wipeArmed);
+  wipeArmed = null;
+  const btn = $<HTMLButtonElement>("wipeBtn");
+  btn.textContent = "Delete all my data"; btn.classList.remove("danger"); btn.disabled = false;
+}
+$("wipeBtn").onclick = async () => {
+  const btn = $<HTMLButtonElement>("wipeBtn");
+  if (!wipeArmed) {
+    btn.textContent = "Delete everything? Click again";
+    btn.classList.add("danger");
+    wipeArmed = setTimeout(resetWipe, 6000);
+    return;
+  }
+  clearTimeout(wipeArmed); wipeArmed = null;
+  btn.disabled = true; btn.textContent = "Deleting…";
+  // Stop any pending save so it can't write the old board back after it's deleted.
+  clearTimeout(saveTimer);
+  while (saving) await new Promise((r) => setTimeout(r, 50));
+  dirty = false;
+  const oldIds = store.manifest.boards.map((b) => b.id);
+  board = null;
+  try {
+    await store.deleteEverything((done, total) => { btn.textContent = `Deleting… ${done} of ${total}`; });
+    for (const id of oldIds) { try { localStorage.removeItem("commonplace:view:" + id); } catch { /* storage blocked */ } }
+    for (const p of imageUrls.values()) p.then((u) => URL.revokeObjectURL(u), () => {});
+    imageUrls.clear();
+    await openBoard(store.manifest.boards[0].id);
+    resetWipe();
+    await showStorage();
+    setStatus("All your data was deleted. This is a fresh board.");
+  } catch (err) {
+    resetWipe();
+    $("storageNums").textContent = "Not finished: " + (err as Error).message + ". Click Delete all my data again to finish.";
+    // Whatever survived, reconnect so the screen matches the server.
+    try { await store.connect(); await openBoard(store.manifest.boards[0].id); } catch (e) { fail(e); }
+  }
+};
 $("storageBuy").onclick = async () => {
   const btn = $<HTMLButtonElement>("storageBuy");
   btn.disabled = true; btn.textContent = "Waiting for your wallet…";

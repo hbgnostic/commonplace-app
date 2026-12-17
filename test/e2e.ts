@@ -124,6 +124,20 @@ try {
   check("no timestamp or IP columns", cols === "owner,id,version,size,data", cols);
   console.log("stored blobs:", rows.map((r) => `${r.id.slice(0, 8)}… ${r.size / 1024} KB`).join(", "));
 
+  // Delete all my data: everything goes, other identities are untouched, and a fresh board is ready.
+  const dw = wallet();
+  const d = new NotesStore(dw, BASE); await d.connect();
+  const dBoard = await d.createBoard("To delete");
+  const dImg = await d.putImage(noise(2000), "image/png");
+  await d.saveBoard(dBoard.id, [{ id: "c1", type: "image", x: 0, y: 0, w: 100, h: 100, z: 1, imageId: dImg }]);
+  const bBefore = (await b.usage()).blobs;
+  await d.deleteEverything();
+  check("delete all leaves one fresh board", d.manifest.boards.length === 1 && d.manifest.boards[0].name === "Scratch" && (await d.loadBoard(d.manifest.boards[0].id)).cards.length === 0);
+  check("delete all removes boards and images", (await d.usage()).blobs === 2, String((await d.usage()).blobs));
+  const d2 = new NotesStore(dw, BASE); await d2.connect();
+  check("delete all holds after reconnecting", d2.manifest.boards.map((x) => x.name).join(",") === "Scratch", d2.manifest.boards.map((x) => x.name).join(","));
+  check("delete all leaves other identities alone", (await b.usage()).blobs === bBefore);
+
   // Free allowance: 2 MB per identity here. A 1.5 MB image pads to 2 MB, which with the manifest and
   // first board goes over.
   const c = new NotesStore(wallet(), BASE); await c.connect();

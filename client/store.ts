@@ -54,6 +54,7 @@ export class NotesStore {
 
   /** One identity lookup and one createHmac, then load (or create) the manifest. */
   async connect(): Promise<void> {
+    this.versions.clear();
     this.identityKey = (await this.wallet.getPublicKey({ identityKey: true })).publicKey;
     this.keys = await deriveKeys(this.wallet);
     const list = await this.request("GET", "/api/blobs");
@@ -130,6 +131,33 @@ export class NotesStore {
   async deleteBoard(id: string): Promise<void> {
     await this.editManifest((m) => { m.boards = m.boards.filter((b) => b.id !== id); });
     await this.remove(id);
+  }
+
+  /**
+   * Deletes everything this identity has stored on the server (every board and image, and the
+   * manifest), then starts over with one empty board. The manifest goes first, so if this stops
+   * part way the app never points at a board that's gone; what's left is unreferenced ciphertext
+   * that running this again removes. Storage bought is kept: it's an allowance, not a blob.
+   */
+  async deleteEverything(onProgress?: (done: number, total: number) => void): Promise<void> {
+    const list = (await (await this.request("GET", "/api/blobs")).json()).blobs as Array<{ id: string; version: number }>;
+    const mid = this.keys.manifestId;
+    list.sort((a, b) => (a.id === mid ? -1 : b.id === mid ? 1 : 0));
+    let done = 0;
+    for (const b of list) {
+      try {
+        await this.request("DELETE", "/api/blobs/" + b.id, undefined, b.version);
+      } catch (e) {
+        // Changed or deleted elsewhere since the list: delete whatever version is there now.
+        if (!(e instanceof ConflictError)) throw e;
+        const cur = ((await (await this.request("GET", "/api/blobs")).json()).blobs as Array<{ id: string; version: number }>).find((x) => x.id === b.id);
+        if (cur) await this.request("DELETE", "/api/blobs/" + b.id, undefined, cur.version);
+      }
+      onProgress?.(++done, list.length);
+    }
+    this.versions.clear();
+    this.manifest = { boards: [] };
+    await this.createBoard("Scratch");
   }
 
   async loadBoard(id: string): Promise<Board> {

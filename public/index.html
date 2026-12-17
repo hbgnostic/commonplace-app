@@ -220,6 +220,7 @@
   .storage .meter div.full { background: #e53e3e; }
   .storage .row { display: flex; gap: 8px; align-items: center; margin: 12px 0 8px; flex-wrap: wrap; }
   .storage p { margin-top: 6px; }
+  .storage .wipe { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 4px; }
   #themeBtn { font-size: 0.95em; }
 
 </style>
@@ -298,6 +299,10 @@
   <p class="muted" id="storageNums">Checking…</p>
   <div class="row" id="storageBuyRow" style="display:none"><button class="btn" id="storageBuy"></button></div>
   <p class="muted" id="storageNote">Paid in sats from your wallet. Depending on its settings, your wallet may ask you first or pay automatically, and some wallets add their own fee. What you buy is yours to keep: nothing renews and nothing is charged again. Everything you've stored stays readable even when you're full.</p>
+  <div class="wipe">
+    <div class="row"><button class="btn quiet" id="wipeBtn">Delete all my data</button></div>
+    <p class="muted" id="wipeMsg">Removes every board and image this wallet has stored here, then starts you on one empty board. It can't be undone. Storage you bought stays yours. Resetting your wallet's permissions doesn't delete anything here: your notes stay under your identity key until you delete them.</p>
+  </div>
 </div>
 <div id="tipsPanel" class="panel tips">
   <button class="pclose" id="tipsClose" title="Close">×</button>

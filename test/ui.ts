@@ -323,6 +323,20 @@ try {
   await page.waitForFunction(() => /too large for some wallets/.test(document.getElementById("status")!.textContent ?? ""), { timeout: 10000 });
   check("an oversized GIF is refused with a readable message", (await page.$$(".card.image")).length === nGif);
 
+  // Delete all my data: the first click only arms it; the second deletes and leaves one empty board.
+  await page.click("#storageBtn");
+  await page.waitForFunction(() => /used/.test(document.getElementById("storageNums")!.textContent ?? ""), { timeout: 10000 });
+  await page.click("#wipeBtn");
+  check("first click on delete-all only asks", (await page.$$(".card")).length > 0 && /Click again/.test(await page.$eval("#wipeBtn", (e) => e.textContent ?? "")));
+  await page.click("#wipeBtn");
+  await page.waitForFunction(() => /All your data was deleted/.test(document.getElementById("status")!.textContent ?? ""), { timeout: 20000 });
+  const wiped = await page.evaluate(() => ({ cards: document.querySelectorAll(".card").length, boards: document.querySelectorAll("#boardSel option").length }));
+  check("delete all leaves one empty board", wiped.cards === 0 && wiped.boards === 1, JSON.stringify(wiped));
+  await shot(page, "6-deleted.png");
+  await page.reload();
+  await page.waitForSelector("#gate.off", { timeout: 15000 });
+  check("delete all holds after a reload", (await page.$$(".card")).length === 0 && (await page.$$("#boardSel option")).length === 1);
+
   check("no page errors", errors.length === 0, errors.join(" | "));
 } catch (e) {
   console.error(String(e).split("\n")[0]); failures++;
